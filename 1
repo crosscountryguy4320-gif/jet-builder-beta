@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>3D Military Vehicle Builder & Coastal Battle Simulator</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+    body { overflow: hidden; background: #09111e; color: #e2e8f0; touch-action: none; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+
+    .hud-top {
+      position: fixed; top: 10px; left: 10px; right: 10px;
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      pointer-events: none; z-index: 20; gap: 8px;
+    }
+    .panel {
+      background: rgba(15, 23, 42, 0.88); backdrop-filter: blur(8px);
+      border: 1px solid rgba(148, 163, 184, 0.25); border-radius: 10px;
+      padding: 8px 12px; pointer-events: auto;
+    }
+    .telemetry { display: flex; gap: 14px; align-items: center; }
+    .stat-box span { display: block; font-size: 9px; text-transform: uppercase; color: #94a3b8; letter-spacing: 0.08em; }
+    .stat-box strong { font-size: 15px; color: #38bdf8; font-variant-numeric: tabular-nums; }
+
+    .controls-bottom {
+      position: fixed; bottom: 10px; left: 10px; right: 10px;
+      display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: flex-end;
+      pointer-events: none; z-index: 20;
+    }
+    .control-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    label { font-size: 10px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em; display: block; margin-bottom: 2px; }
+    select, button, input[type="range"] {
+      background: #1e293b; color: #f8fafc; border: 1px solid #334155;
+      border-radius: 6px; padding: 6px 9px; font-size: 12px; cursor: pointer;
+    }
+    button:hover, button.active { background: #0284c7; border-color: #38bdf8; }
+    button.fire-btn { background: #dc2626; border-color: #ef4444; font-weight: 700; }
+    button.fire-btn:hover { background: #b91c1c; }
+    button.battle-btn { background: #d97706; border-color: #f59e0b; font-weight: 700; color: #fff; }
+
+    .drawer {
+      position: fixed; top: 68px; right: 10px; width: 255px; max-width: calc(100vw - 20px);
+      transition: transform 0.25s ease, opacity 0.25s ease; z-index: 25;
+    }
+    .drawer.closed { transform: translateX(290px); opacity: 0; pointer-events: none; }
+    .bar-bg { width: 100%; height: 6px; background: #1e293b; border-radius: 4px; margin: 3px 0 8px; overflow: hidden; }
+    .bar-fill { height: 100%; background: #38bdf8; transition: width 0.3s ease; }
+
+    .battle-modal {
+      position: fixed; top: 68px; left: 10px; width: 290px; max-width: calc(100vw - 20px);
+      z-index: 25; transition: transform 0.25s ease, opacity 0.25s ease;
+    }
+    .battle-modal.closed { transform: translateX(-320px); opacity: 0; pointer-events: none; }
+    .winner-banner {
+      margin-top: 8px; padding: 8px; border-radius: 6px; background: rgba(16, 185, 129, 0.2);
+      border: 1px solid #10b981; color: #6ee7b7; font-weight: 700; font-size: 13px; text-align: center;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="hud-top">
+    <div class="panel telemetry">
+      <div class="stat-box"><span>Speed (MPH)</span><strong id="mphVal">0 MPH</strong></div>
+      <div class="stat-box"><span>Mach</span><strong id="machVal">0.00</strong></div>
+      <div class="stat-box"><span>Status</span><strong id="statusVal">ACTIVE</strong></div>
+    </div>
+    <div class="panel control-group">
+      <button class="battle-btn" id="openBattleBtn">Battle Arena</button>
+      <button id="toggleStatsBtn">Stats</button>
+    </div>
+  </div>
+
+  <!-- Stats Drawer -->
+  <div class="panel drawer closed" id="statsDrawer">
+    <h4 style="margin-bottom:8px; font-size:12px; color:#38bdf8;">VEHICLE SPECS</h4>
+    <label>Firepower</label><div class="bar-bg"><div class="bar-fill" id="statDmg"></div></div>
+    <label>Top Speed</label><div class="bar-bg"><div class="bar-fill" id="statSpd"></div></div>
+    <label>Armor / Defense</label><div class="bar-bg"><div class="bar-fill" id="statDef"></div></div>
+    <label>Maneuverability</label><div class="bar-bg"><div class="bar-fill" id="statMan"></div></div>
+    <label>Stealth</label><div class="bar-bg"><div class="bar-fill" id="statStl"></div></div>
+  </div>
+
+  <!-- Coastal Battle Simulator Drawer -->
+  <div class="panel battle-modal closed" id="battleDrawer">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+      <h4 style="font-size:12px; color:#fbbf24;">COASTAL CLASH (BEACH VS SEA)</h4>
+      <button id="exitBattleBtn" style="padding:3px 7px; font-size:11px;">Exit</button>
+    </div>
+
+    <label>Contender A (Class & Vehicle)</label>
+    <div style="display:flex; gap:4px; margin-bottom:6px;">
+      <select id="classA" style="width:45%;"></select>
+      <select id="vehA" style="width:55%;"></select>
+    </div>
+
+    <label>Contender B (Class & Vehicle)</label>
+    <div style="display:flex; gap:4px; margin-bottom:8px;">
+      <select id="classB" style="width:45%;"></select>
+      <select id="vehB" style="width:55%;"></select>
+    </div>
+
+    <button class="fire-btn" id="startFightBtn" style="width:100%;">START BATTLE</button>
+    <div class="winner-banner" id="winnerBanner"></div>
+  </div>
+
+  <!-- Builder Bottom Controls -->
+  <div class="controls-bottom" id="builderControls">
+    <div class="panel control-group">
+      <div>
+        <label>Class</label>
+        <select id="classSelect"></select>
+      </div>
+      <div>
+        <label>Vehicle</label>
+        <select id="vehicleSelect"></select>
+      </div>
+      <div>
+        <label>Livery</label>
+        <select id="liverySelect">
+          <option value="0x64748b">Generic Matte Grey</option>
+          <option value="0x475569">USAF Low-Vis</option>
+          <option value="0x3b5978">Su-57 Digital Blue</option>
+          <option value="0x4b5320">Olive Drab</option>
+          <option value="0xd6d3d1">Desert Sand / White</option>
+        </select>
+      </div>
+      <div>
+        <label>Environment</label>
+        <select id="envSelect">
+          <option value="highalt">High Altitude</option>
+          <option value="day">Daylight</option>
+          <option value="sunset">Sunset</option>
+          <option value="night">Night Stars</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="panel control-group">
+      <div>
+        <label>Throttle: <span id="throttlePct">0%</span></label>
+        <input type="range" id="throttleSlider" min="0" max="100" value="0" style="width:110px;" />
+      </div>
+      <button id="gearBtn">Gear</button>
+      <button id="actionBtn">Land / Dock</button>
+      <button id="diveBtn" style="display:none;">Dive / Surface</button>
+      <button class="fire-btn" id="fireBtn">FIRE</button>
+      <button id="reloadBtn">RELOAD</button>
+    </div>
+  </div>
+
+  <script type="importmap">
+    { "imports": { "three": "https://unpkg.com", "three/addons/": "https://unpkg.com" } }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const ROSTER = {
+      "Planes": {
+        f22:  { name: "F-22 Raptor", maxMph: 1500, stats: [92, 96, 75, 98, 99] },
+        su57: { name: "Su-57 Felon", maxMph: 1320, stats: [93, 91, 78, 97, 86] },
+        f35:  { name: "F-35 Lightning II", maxMph: 1200, stats: [89, 84, 80, 88, 96] }
+      },
+      "Helicopters": {
+        v22:  { name: "V-22 Osprey", maxMph: 350, stats: [65, 48, 72, 76, 45] },
+        ah64: { name: "AH-64 Apache", maxMph: 185, stats: [86, 32, 74, 88, 38] }
+      },
+      "Heavy Land Vehicles": {
+        m1a2: { name: "M1A2 Abrams Tank", maxMph: 45, stats: [96, 18, 99, 42, 22] }
+      },
+      "Light Land Vehicles": {
+        jeep:   { name: "Military Jeep", maxMph: 75, stats: [42, 35, 38, 78, 45] },
+        humvee: { name: "Armored Humvee", maxMph: 68, stats: [64, 30, 68, 65, 40] },
+        truck:  { name: "Supply Truck 6x6", maxMph: 58, stats: [35, 25, 62, 45, 30] }
+      },
+      "Boats": {
+        ddg: { name: "Arleigh Burke Destroyer", maxMph: 38, stats: [98, 15, 95, 30, 50] }
+      },
+      "Submarines": {
+        ssn: { name: "Virginia-Class Sub", maxMph: 40, stats: [99, 16, 92, 36, 100] }
+      }
+    };
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b1628);
+    const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 1500);
+    camera.position.set(14, 6, 18);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    document.body.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+
+    const ambient = new THREE.AmbientLight(0xffffff, 0.85);
+    const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+    sun.position.set(40, 80, 40);
+    scene.add(ambient, sun);
+
+    // Builder Environment Objects
+    const builderWorld = new THREE.Group();
+    scene.add(builderWorld);
+
+    const starGeo = new THREE.BufferGeometry();
+    const starPts = [];
+    for (let i = 0; i < 1200; i++) starPts.push((Math.random()-0.5)*500, Math.random()*250 + 10, (Math.random()-0.5)*500);
+    starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPts, 3));
+    const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.7 }));
+    builderWorld.add(stars);
+
