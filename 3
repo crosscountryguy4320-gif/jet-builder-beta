@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>3D Military Vehicle Builder & Coastal Battle Simulator</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+    body { overflow: hidden; background: #09111e; color: #e2e8f0; touch-action: none; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+
+    .hud-top {
+      position: fixed; top: 10px; left: 10px; right: 10px;
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      pointer-events: none; z-index: 20; gap: 8px;
+    }
+    .panel {
+      background: rgba(15, 23, 42, 0.88); backdrop-filter: blur(8px);
+      border: 1px solid rgba(148, 163, 184, 0.25); border-radius: 10px;
+      padding: 8px 12px; pointer-events: auto;
+    }
+    .telemetry { display: flex; gap: 14px; align-items: center; }
+    .stat-box span { display: block; font-size: 9px; text-transform: uppercase; color: #94a3b8; letter-spacing: 0.08em; }
+    .stat-box strong { font-size: 15px; color: #38bdf8; font-variant-numeric: tabular-nums; }
+
+    .controls-bottom {
+      position: fixed; bottom: 10px; left: 10px; right: 10px;
+      display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: flex-end;
+      pointer-events: none; z-index: 20;
+    }
+    .control-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    label { font-size: 10px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em; display: block; margin-bottom: 2px; }
+    select, button, input[type="range"] {
+      background: #1e293b; color: #f8fafc; border: 1px solid #334155;
+      border-radius: 6px; padding: 6px 9px; font-size: 12px; cursor: pointer;
+    }
+    button:hover, button.active { background: #0284c7; border-color: #38bdf8; }
+    button.fire-btn { background: #dc2626; border-color: #ef4444; font-weight: 700; }
+    button.fire-btn:hover { background: #b91c1c; }
+    button.battle-btn { background: #d97706; border-color: #f59e0b; font-weight: 700; color: #fff; }
+
+    .drawer {
+      position: fixed; top: 68px; right: 10px; width: 255px; max-width: calc(100vw - 20px);
+      transition: transform 0.25s ease, opacity 0.25s ease; z-index: 25;
+    }
+    .drawer.closed { transform: translateX(290px); opacity: 0; pointer-events: none; }
+    .bar-bg { width: 100%; height: 6px; background: #1e293b; border-radius: 4px; margin: 3px 0 8px; overflow: hidden; }
+    .bar-fill { height: 100%; background: #38bdf8; transition: width 0.3s ease; }
+
+    .battle-modal {
+      position: fixed; top: 68px; left: 10px; width: 290px; max-width: calc(100vw - 20px);
+      z-index: 25; transition: transform 0.25s ease, opacity 0.25s ease;
+    }
+    .battle-modal.closed { transform: translateX(-320px); opacity: 0; pointer-events: none; }
+    .winner-banner {
+      margin-top: 8px; padding: 8px; border-radius: 6px; background: rgba(16, 185, 129, 0.2);
+      border: 1px solid #10b981; color: #6ee7b7; font-weight: 700; font-size: 13px; text-align: center;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="hud-top">
+    <div class="panel telemetry">
+      <div class="stat-box"><span>Speed (MPH)</span><strong id="mphVal">0 MPH</strong></div>
+      <div class="stat-box"><span>Mach</span><strong id="machVal">0.00</strong></div>
+      <div class="stat-box"><span>Status</span><strong id="statusVal">ACTIVE</strong></div>
+    </div>
+    <div class="panel control-group">
+      <button class="battle-btn" id="openBattleBtn">Battle Arena</button>
+      <button id="toggleStatsBtn">Stats</button>
+    </div>
+  </div>
+
+  <!-- Stats Drawer -->
+  <div class="panel drawer closed" id="statsDrawer">
+    <h4 style="margin-bottom:8px; font-size:12px; color:#38bdf8;">VEHICLE SPECS</h4>
+    <label>Firepower</label><div class="bar-bg"><div class="bar-fill" id="statDmg"></div></div>
+    <label>Top Speed</label><div class="bar-bg"><div class="bar-fill" id="statSpd"></div></div>
+    <label>Armor / Defense</label><div class="bar-bg"><div class="bar-fill" id="statDef"></div></div>
+    <label>Maneuverability</label><div class="bar-bg"><div class="bar-fill" id="statMan"></div></div>
+    <label>Stealth</label><div class="bar-bg"><div class="bar-fill" id="statStl"></div></div>
+  </div>
+
+  <!-- Coastal Battle Simulator Drawer -->
+  <div class="panel battle-modal closed" id="battleDrawer">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+      <h4 style="font-size:12px; color:#fbbf24;">COASTAL CLASH (BEACH VS SEA)</h4>
+      <button id="exitBattleBtn" style="padding:3px 7px; font-size:11px;">Exit</button>
+    </div>
+
+    <label>Contender A (Class & Vehicle)</label>
+    <div style="display:flex; gap:4px; margin-bottom:6px;">
+      <select id="classA" style="width:45%;"></select>
+      <select id="vehA" style="width:55%;"></select>
+    </div>
+
+    <label>Contender B (Class & Vehicle)</label>
+    <div style="display:flex; gap:4px; margin-bottom:8px;">
+      <select id="classB" style="width:45%;"></select>
+      <select id="vehB" style="width:55%;"></select>
+    </div>
+
+    <button class="fire-btn" id="startFightBtn" style="width:100%;">START BATTLE</button>
+    <div class="winner-banner" id="winnerBanner"></div>
+  </div>
+
+  <!-- Builder Bottom Controls -->
+  <div class="controls-bottom" id="builderControls">
+    <div class="panel control-group">
+      <div>
+        <label>Class</label>
+        <select id="classSelect"></select>
+      </div>
+      <div>
+        <label>Vehicle</label>
+        <select id="vehicleSelect"></select>
+      </div>
+      <div>
+        <label>Livery</label>
+        <select id="liverySelect">
+          <option value="0x64748b">Generic Matte Grey</option>
+          <option value="0x475569">USAF Low-Vis</option>
+          <option value="0x3b5978">Su-57 Digital Blue</option>
+          <option value="0x4b5320">Olive Drab</option>
+          <option value="0xd6d3d1">Desert Sand / White</option>
+        </select>
+      </div>
+      <div>
+        <label>Environment</label>
+        <select id="envSelect">
+          <option value="highalt">High Altitude</option>
+          <option value="day">Daylight</option>
+          <option value="sunset">Sunset</option>
+          <option value="night">Night Stars</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="panel control-group">
+      <div>
+        <label>Throttle: <span id="throttlePct">0%</span></label>
+        <input type="range" id="throttleSlider" min="0" max="100" value="0" style="width:110px;" />
+      </div>
+      <button id="gearBtn">Gear</button>
+      <button id="actionBtn">Land / Dock</button>
+      <button id="diveBtn" style="display:none;">Dive / Surface</button>
+      <button class="fire-btn" id="fireBtn">FIRE</button>
+      <button id="reloadBtn">RELOAD</button>
+    </div>
+  </div>
+
+  <script type="importmap">
+    { "imports": { "three": "https://unpkg.com", "three/addons/": "https://unpkg.com" } }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const ROSTER = {
+      "Planes": {
+        f22:  { name: "F-22 Raptor", maxMph: 1500, stats: [92, 96, 75, 98, 99] },
+        su57: { name: "Su-57 Felon", maxMph: 1320, stats: [93, 91, 78, 97, 86] },
+        f35:  { name: "F-35 Lightning II", maxMph: 1200, stats: [89, 84, 80, 88, 96] }
+      },
+      "Helicopters": {
+        v22:  { name: "V-22 Osprey", maxMph: 350, stats: [65, 48, 72, 76, 45] },
+        ah64: { name: "AH-64 Apache", maxMph: 185, stats: [86, 32, 74, 88, 38] }
+      },
+      "Heavy Land Vehicles": {
+        m1a2: { name: "M1A2 Abrams Tank", maxMph: 45, stats: [96, 18, 99, 42, 22] }
+      },
+      "Light Land Vehicles": {
+        jeep:   { name: "Military Jeep", maxMph: 75, stats: [42, 35, 38, 78, 45] },
+        humvee: { name: "Armored Humvee", maxMph: 68, stats: [64, 30, 68, 65, 40] },
+        truck:  { name: "Supply Truck 6x6", maxMph: 58, stats: [35, 25, 62, 45, 30] }
+      },
+      "Boats": {
+        ddg: { name: "Arleigh Burke Destroyer", maxMph: 38, stats: [98, 15, 95, 30, 50] }
+      },
+      "Submarines": {
+        ssn: { name: "Virginia-Class Sub", maxMph: 40, stats: [99, 16, 92, 36, 100] }
+      }
+    };
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b1628);
+    const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 1500);
+    camera.position.set(14, 6, 18);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    document.body.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+
+    const ambient = new THREE.AmbientLight(0xffffff, 0.85);
+    const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+    sun.position.set(40, 80, 40);
+    scene.add(ambient, sun);
+
+    // Builder Environment Objects
+    const builderWorld = new THREE.Group();
+    scene.add(builderWorld);
+
+    const starGeo = new THREE.BufferGeometry();
+    const starPts = [];
+    for (let i = 0; i < 1200; i++) starPts.push((Math.random()-0.5)*500, Math.random()*250 + 10, (Math.random()-0.5)*500);
+    starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPts, 3));
+    const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.7 }));
+    builderWorld.add(stars);
+
+Use code with caution.
+const builderGround = new THREE.Mesh(new THREE.PlaneGeometry(800, 800), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9 }));
+builderGround.rotation.x = -Math.PI / 2;
+builderGround.position.y = -2.2;
+builderGround.visible = false;
+builderWorld.add(builderGround);
+// Speed streak particles
+const streakGroup = new THREE.Group();
+for (let i = 0; i < 40; i++) {
+const s = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 4.5), new THREE.MeshBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.35 }));
+s.position.set((Math.random()-0.5)*45, (Math.random()-0.5)*20 + 2, (Math.random()-0.5)*90);
+streakGroup.add(s);
+}
+builderWorld.add(streakGroup);
+// Facility Group (Runway / Helipad / Roadside Garage / Coastal Pier)
+const facilityGroup = new THREE.Group();
+facilityGroup.visible = false;
+builderWorld.add(facilityGroup);
+// Battle Coastal World (Beach on X < 0, Ocean on X > 0)
+const battleWorld = new THREE.Group();
+battleWorld.visible = false;
+scene.add(battleWorld);
+const beachMesh = new THREE.Mesh(new THREE.BoxGeometry(220, 4, 300), new THREE.MeshStandardMaterial({ color: 0xd6c29f, roughness: 0.95 }));
+beachMesh.position.set(-110, -2, 0); // Ends cleanly at X = 0
+battleWorld.add(beachMesh);
+const oceanMesh = new THREE.Mesh(new THREE.BoxGeometry(220, 3.6, 300), new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.25, metalness: 0.4 }));
+oceanMesh.position.set(110, -2.1, 0); // Starts cleanly at X = 0
+battleWorld.add(oceanMesh);
+// Coastal Tree Line along the Beach
+for (let z = -110; z <= 110; z += 16) {
+const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.5, 3, 8), new THREE.MeshStandardMaterial({ color: 0x5c4033 }));
+trunk.position.set(-22 - (Math.abs(z) % 10), 1.5, z);
+const leaves = new THREE.Mesh(new THREE.ConeGeometry(2.6, 6, 8), new THREE.MeshStandardMaterial({ color: 0x15803d }));
+leaves.position.set(trunk.position.x, 5.2, z);
+battleWorld.add(trunk, leaves);
+}
+// Build Symmetric 3D Vehicle Factory
+function createVehicleMesh(className, vehId, colorHex) {
+const root = new THREE.Group();
+const mat = new THREE.MeshStandardMaterial({ color: Number(colorHex), metalness: 0.45, roughness: 0.35, side: THREE.DoubleSide });
+const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.3 });
+const glassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.9, roughness: 0.1 });
+const meta = { flames: [], rotors: [], props: [], missiles: [], gear: new THREE.Group(), wings: [], turrets: [] };
+if (className === "Planes") {
+const isF35 = vehId === "f35";
+const isSu57 = vehId === "su57";
+const bodyW = isSu57 ? 2.3 : isF35 ? 1.7 : 2.1;
+const bodyL = isF35 ? 8.8 : 10.6;
+const fuse = new THREE.Mesh(new THREE.BoxGeometry(bodyW, 0.85, bodyL), mat);
+root.add(fuse);
+// Smooth cylindrical-conical radome nose
+const nose = new THREE.Mesh(new THREE.ConeGeometry(bodyW * 0.46, 3.6, 32), mat);
+nose.rotation.x = Math.PI / 2;
+nose.position.set(0, -0.02, bodyL / 2 + 1.75);
+root.add(nose);
+// Teardrop bubble canopy
+const canopy = new THREE.Mesh(new THREE.CapsuleGeometry(0.46, 1.65, 10, 20), glassMat);
+canopy.rotation.x = Math.PI / 2;
+canopy.position.set(0, 0.56, bodyL * 0.22);
+root.add(canopy);
+// Build Right Side & Mirror Exact Clone to Left Side
+const rightSide = new THREE.Group();
+const span = isSu57 ? 4.3 : isF35 ? 3.5 : 4.2;
+const wing = new THREE.Mesh(new THREE.BoxGeometry(span, 0.12, 3.1), mat);
+wing.position.set(bodyW / 2 + span / 2 - 0.1, 0, -0.4);
+rightSide.add(wing);
+// Outward-canted vertical tail fin
+const vTail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.85, 1.55), mat);
+vTail.position.set(bodyW * 0.46, 0.95, -bodyL / 2 + 0.85);
+vTail.rotation.z = -0.36; // Outward cant
+rightSide.add(vTail);
+// Horizontal stabilator
+const hTail = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.08, 1.25), mat);
+hTail.position.set(bodyW * 0.5 + 0.75, 0, -bodyL / 2 + 0.45);
+rightSide.add(hTail);
+// Underwing missile
+const missile = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.3, 12), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+missile.rotation.x = Math.PI / 2;
+missile.position.set(bodyW / 2 + span * 0.52, -0.22, -0.2);
+rightSide.add(missile);
+const leftSide = rightSide.clone();
+leftSide.scale.x = -1;
+root.add(rightSide, leftSide);
+meta.wings.push(rightSide, leftSide);
+meta.missiles.push(missile, leftSide.children[3]);
+// Engine nozzles & afterburners
+const nozX = isF35 ? [0] : isSu57 ? [-0.72, 0.72] : [-0.52, 0.52];
+nozX.forEach(x => {
+const noz = new THREE.Mesh(isF35 || isSu57 ? new THREE.CylinderGeometry(0.42, 0.36, 0.85, 18) : new THREE.BoxGeometry(0.75, 0.44, 0.85), darkMat);
+if (isF35 || isSu57) noz.rotation.x = Math.PI / 2;
+noz.position.set(x, 0, -bodyL / 2 - 0.38);
+root.add(noz);
+const flame = new THREE.Mesh(new THREE.ConeGeometry(0.34, 3.6, 16), new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 }));
+flame.rotation.x = -Math.PI / 2;
+flame.position.set(x, 0, -bodyL / 2 - 2.3);
+flame.scale.set(0.01, 0.01, 0.01);
+root.add(flame);
+meta.flames.push(flame);
+});
+} else if (className === "Helicopters") {
+const fuse = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.45, 8.2), mat);
+root.add(fuse);
+const nose = new THREE.Mesh(new THREE.ConeGeometry(0.92, 2.1, 16), glassMat);
+nose.rotation.x = Math.PI / 2;
+nose.position.set(0, -0.05, 5.1);
+root.add(nose);
+const tailBoom = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.55, 4.2), mat);
+tailBoom.position.set(0, 0.25, -5.8);
+root.add(tailBoom);
+meta.wings.push(tailBoom);
+if (vehId === "v22") {
+const wing = new THREE.Mesh(new THREE.BoxGeometry(10.2, 0.24, 1.7), mat);
+wing.position.set(0, 0.82, 0.4);
+root.add(wing);
+[-5.0, 5.0].forEach(x => {
+const r = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.06, 0.24), darkMat);
+r.position.set(x, 1.45, 0.4);
+root.add(r);
+meta.rotors.push(r);
+});
+} else {
+const r = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.06, 0.28), darkMat);
+r.position.set(0, 1.05, 0.5);
+root.add(r);
+meta.rotors.push(r);
+}
+[-1.25, 1.25].forEach(x => {
+const m = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 2.0, 10), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+m.rotation.x = Math.PI / 2;
+m.position.set(x, -0.3, 1.1);
+root.add(m);
+meta.missiles.push(m);
+});
+} else if (className === "Heavy Land Vehicles" || className === "Light Land Vehicles") {
+const isTank = className === "Heavy Land Vehicles";
+const isTruck = vehId === "truck";
+const w = isTank ? 3.5 : isTruck ? 2.6 : 2.3;
+const h = isTank ? 1.25 : isTruck ? 1.4 : 1.1;
+const l = isTank ? 7.8 : isTruck ? 7.6 : 4.8;
+const chassis = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), mat);
+chassis.position.y = 0.85;
+root.add(chassis);
+if (isTank) {
+const turret = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.95, 3.2), mat);
+turret.position.set(0, 1.9, -0.2);
+const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 4.6, 12), darkMat);
+barrel.rotation.x = Math.PI / 2;
+barrel.position.set(0, 1.95, 3.4);
+root.add(turret, barrel);
+meta.turrets.push(turret, barrel);
+meta.missiles.push(barrel);
+} else {
+const cab = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, 1.05, isTruck ? 2.2 : 2.4), isTruck ? mat : glassMat);
+cab.position.set(0, 1.85, isTruck ? 2.1 : -0.3);
+root.add(cab);
+meta.turrets.push(cab);
+if (isTruck) {
+const cargo = new THREE.Mesh(new THREE.BoxGeometry(w * 0.96, 1.5, 4.6), mat);
+cargo.position.set(0, 2.1, -1.3);
+root.add(cargo);
+}
+const shell = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.6, 10), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+shell.rotation.x = Math.PI / 2;
+shell.position.set(0, 2.5, 0.4);
+root.add(shell);
+meta.missiles.push(shell);
+}
+// Wheels / Treads grounded cleanly at Y = 0
+const wheelZ = isTruck ? [-2.5, -0.5, 2.4] : [-1.6, 1.6];
+wheelZ.forEach(z => {
+[-w/2 - 0.12, w/2 + 0.12].forEach(x => {
+const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.42, 16), darkMat);
+tire.rotation.z = Math.PI / 2;
+tire.position.set(x, 0.55, z);
+root.add(tire);
+});
+});
+} else {
+// Boats & Submarines
+const isSub = className === "Submarines";
+const w = isSub ? 2.3 : 3.2;
+const h = isSub ? 1.9 : 1.7;
+const l = isSub ? 13.5 : 14.5;
+const hull = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), mat);
+root.add(hull);
+const tower = new THREE.Mesh(new THREE.BoxGeometry(isSub ? 0.7 : 2.1, isSub ? 1.7 : 1.8, isSub ? 2.6 : 4.2), mat);
+tower.position.set(0, h / 2 + 0.85, 0.8);
+root.add(tower);
+meta.turrets.push(tower);
+// Spinning stern propellers (no afterburners on boats/subs)
+[-0.65, 0.65].forEach(x => {
+const prop = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.12, 0.08), darkMat);
+prop.position.set(x, -0.3, -l / 2 - 0.25);
+root.add(prop);
+meta.props.push(prop);
+});
+const torp = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 2.4, 12), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+torp.rotation.x = Math.PI / 2;
+torp.position.set(0, 0, l / 2 + 0.4);
+root.add(torp);
+meta.missiles.push(torp);
+}
+// Landing gear for aircraft
+[[-1.1, 1.8], [1.1, 1.8], [0, -2.4]].forEach(([gx, gz]) => {
+const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.15, 8), darkMat);
+strut.position.set(gx, -0.85, gz);
+meta.gear.add(strut);
+});
+meta.gear.visible = false;
+root.add(meta.gear);
+return { root, meta };
+}
+// Active Builder State
+let currentClass = "Planes", currentVeh = "f22", currentColor = "0x64748b";
+let activeBuild = createVehicleMesh(currentClass, currentVeh, currentColor);
+builderWorld.add(activeBuild.root);
+let throttle = 0, gearDown = false, isDockedOrLanded = false, subDived = false;
+let activeProjectiles = [];
+// Populate Dropdowns
+const classSel = document.getElementById('classSelect');
+const vehSel = document.getElementById('vehicleSelect');
+const classA = document.getElementById('classA'), vehA = document.getElementById('vehA');
+const classB = document.getElementById('classB'), vehB = document.getElementById('vehB');
+Object.keys(ROSTER).forEach(cls => {
+[classSel, classA, classB].forEach(sel => {
+const opt = document.createElement('option');
+opt.value = cls; opt.textContent = cls;
+sel.appendChild(opt);
+});
+});
+function fillVehicles(cls, targetSel) {
+targetSel.innerHTML = "";
+Object.entries(ROSTER[cls]).forEach(([id, info]) => {
+const opt = document.createElement('option');
+opt.value = id; opt.textContent = info.name;
+targetSel.appendChild(opt);
+});
+}
+fillVehicles("Planes", vehSel);
+fillVehicles("Planes", vehA);
+classB.value = "Heavy Land Vehicles";
+fillVehicles("Heavy Land Vehicles", vehB);
+function refreshBuilderVehicle() {
+builderWorld.remove(activeBuild.root);
+activeBuild = createVehicleMesh(currentClass, currentVeh, currentColor);
+activeBuild.meta.gear.visible = gearDown;
+builderWorld.add(activeBuild.root);
+isDockedOrLanded = false;
+facilityGroup.visible = false;
+document.getElementById('diveBtn').style.display = currentClass === "Submarines" ? "inline-block" : "none";
+document.getElementById('gearBtn').style.display = (currentClass === "Planes" || currentClass === "Helicopters") ? "inline-block" : "none";
+const actionBtn = document.getElementById('actionBtn');
+if (currentClass === "Planes") actionBtn.textContent = "Land / Takeoff";
+else if (currentClass === "Helicopters") actionBtn.textContent = "Helipad Land";
+else if (currentClass === "Boats" || currentClass === "Submarines") actionBtn.textContent = "Dock at Pier";
+else actionBtn.textContent = "Park in Garage";
+const s = ROSTER[currentClass][currentVeh].stats;
+['statDmg', 'statSpd', 'statDef', 'statMan', 'statStl'].forEach((id, i) => {
+document.getElementById(id).style.width = s[i] + '%';
+});
+updateTelemetry();
+}
+classSel.onchange = e => { currentClass = e.target.value; fillVehicles(currentClass, vehSel); currentVeh = vehSel.value; refreshBuilderVehicle(); };
+vehSel.onchange = e => { currentVeh = e.target.value; refreshBuilderVehicle(); };
+document.getElementById('liverySelect').onchange = e => { currentColor = e.target.value; refreshBuilderVehicle(); };
+classA.onchange = e => fillVehicles(e.target.value, vehA);
+classB.onchange = e => fillVehicles(e.target.value, vehB);
+document.getElementById('toggleStatsBtn').onclick = () => document.getElementById('statsDrawer').classList.toggle('closed');
+document.getElementById('gearBtn').onclick = () => { gearDown = !gearDown; activeBuild.meta.gear.visible = gearDown; };
+document.getElementById('envSelect').onchange = e => {
+const v = e.target.value;
+builderGround.visible = v !== 'highalt';
+stars.visible = v === 'night' || v === 'highalt';
+scene.background = new THREE.Color(v === 'day' ? 0x38bdf8 : v === 'sunset' ? 0x7c2d12 : v === 'night' ? 0x020617 : 0x0b1628);
+};
+document.getElementById('diveBtn').onclick = () => {
+subDived = !subDived;
+builderGround.visible = true;
+builderGround.material.color.setHex(subDived ? 0xc2b280 : 0x0369a1);
+scene.background = new THREE.Color(subDived ? 0x082f49 : 0x38bdf8);
+document.getElementById('statusVal').textContent = subDived ? "SUBMERGED" : "SURFACED";
+};
+document.getElementById('actionBtn').onclick = () => {
+isDockedOrLanded = !isDockedOrLanded;
+while (facilityGroup.children.length) facilityGroup.remove(facilityGroup.children[0]);
+if (isDockedOrLanded) {
+builderGround.visible = true;
+facilityGroup.visible = true;
+facilityGroup.position.set(0, -2.18, 95); // Spawns far ahead in distance
+if (currentClass === "Planes") {
+gearDown = true; activeBuild.meta.gear.visible = true;
+const rwy = new THREE.Mesh(new THREE.BoxGeometry(14, 0.1, 90), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+facilityGroup.add(rwy);
+} else if (currentClass === "Helicopters") {
+const pad = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, 0.15, 24), new THREE.MeshStandardMaterial({ color: 0x475569 }));
+facilityGroup.add(pad);
+} else if (currentClass === "Boats" || currentClass === "Submarines") {
+const shore = new THREE.Mesh(new THREE.BoxGeometry(80, 2.5, 80), new THREE.MeshStandardMaterial({ color: 0xd6c29f }));
+shore.position.set(-45, 0.8, 0);
+const pier = new THREE.Mesh(new THREE.BoxGeometry(16, 0.6, 4), new THREE.MeshStandardMaterial({ color: 0x78350f }));
+pier.position.set(-9, 1.2, 0);
+facilityGroup.add(shore, pier);
+} else {
+// Roadside Garage positioned strictly off to the side (X = -9) so vehicle never hits walls
+const garage = new THREE.Mesh(new THREE.BoxGeometry(8, 5, 14), new THREE.MeshStandardMaterial({ color: 0x475569, wireframe: false }));
+garage.position.set(-9, 2.5, 0);
+facilityGroup.add(garage);
+}
+} else {
+facilityGroup.visible = false;
+activeBuild.root.position.set(0, 0, 0);
+activeBuild.root.rotation.set(0, 0, 0);
+document.getElementById('statusVal').textContent = "ACTIVE";
+}
+};
+document.getElementById('fireBtn').onclick = () => {
+const m = activeBuild.meta.missiles.find(x => x.visible);
+if (!m) return;
+m.visible = false;
+const proj = m.clone();
+proj.visible = true;
+m.getWorldPosition(proj.position);
+builderWorld.add(proj);
+activeProjectiles.push({ mesh: proj, vel: new THREE.Vector3(0, 0, 1.2), life: 80 });
+};
+document.getElementById('reloadBtn').onclick = () => activeBuild.meta.missiles.forEach(m => m.visible = true);
+const slider = document.getElementById('throttleSlider');
+function updateTelemetry() {
+const mph = Math.round((throttle / 100) * ROSTER[currentClass][currentVeh].maxMph);
+document.getElementById('throttlePct').textContent = throttle + '%';
+document.getElementById('mphVal').textContent = ${mph} MPH;
+document.getElementById('machVal').textContent = (mph / 767.269).toFixed(2);
+const s = throttle > 5 ? (throttle / 100) * 1.4 : 0.01;
+activeBuild.meta.flames.forEach(f => f.scale.set(s, s * 1.5, s));
+}
+slider.oninput = () => { throttle = Number(slider.value); updateTelemetry(); };
+refreshBuilderVehicle();
+// ==========================================
+// COASTAL BATTLE SIMULATOR (BEACH VS OCEAN)
+// ==========================================
+let inBattleMode = false, battleState = null;
+document.getElementById('openBattleBtn').onclick = () => {
+inBattleMode = true;
+builderWorld.visible = false;
+battleWorld.visible = true;
+document.getElementById('builderControls').style.display = 'none';
+document.getElementById('battleDrawer').classList.remove('closed');
+scene.background = new THREE.Color(0x38bdf8);
+camera.position.set(0, 48, 125);
+controls.target.set(0, 8, 0);
+};
+document.getElementById('exitBattleBtn').onclick = () => {
+inBattleMode = false;
+battleWorld.visible = false;
+builderWorld.visible = true;
+document.getElementById('builderControls').style.display = 'flex';
+document.getElementById('battleDrawer').classList.add('closed');
+if (battleState) {
+battleWorld.remove(battleState.unitA.root, battleState.unitB.root);
+battleState.shots.forEach(s => battleWorld.remove(s.mesh));
+battleState = null;
+}
+camera.position.set(14, 6, 18);
+controls.target.set(0, 0, 0);
+};
+function rollHiddenCombatDice(cls, id) {
+const compiledValue = ROSTER[cls][id].stats.reduce((sum, v) => sum + v, 0);
+let total = 0;
+for (let i = 0; i < compiledValue; i++) {
+total += Math.floor(Math.random() * 6) + 1;
+}
+return total;
+}
+function applyRustedWreckState(unit, cls) {
+// 1. Shut off all engines, flames, rotors, and propellers immediately
+unit.meta.flames.forEach(f => f.visible = false);
+unit.meta.rotors = [];
+unit.meta.props = [];
+// 2. Detach / rip off major structural parts (wings, tail boom, or turret)
+if (unit.meta.wings.length > 0) unit.meta.wings[0].visible = false;
+if (unit.meta.turrets.length > 0) unit.meta.turrets[0].visible = false;
+// 3. Apply charred, rusted dark iron material + active burning flame
+const rustMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.95, metalness: 0.2 });
+unit.root.traverse(child => {
+if (child.isMesh) child.material = rustMat;
+});
+const fire = new THREE.Mesh(new THREE.ConeGeometry(1.4, 3.5, 10), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+fire.position.y = 1.6;
+unit.root.add(fire);
+unit.fireMesh = fire;
+}
+document.getElementById('startFightBtn').onclick = () => {
+if (battleState) {
+battleWorld.remove(battleState.unitA.root, battleState.unitB.root);
+battleState.shots.forEach(s => battleWorld.remove(s.mesh));
+}
+const cA = classA.value, vA = vehA.value;
+const cB = classB.value, vB = vehB.value;
+// Hidden dice roll simulation
+const rollA = rollHiddenCombatDice(cA, vA);
+const rollB = rollHiddenCombatDice(cB, vB);
+const aWins = rollA >= rollB;
+const winnerName = aWins ? ROSTER[cA][vA].name : ROSTER[cB][vB].name;
+const banner = document.getElementById('winnerBanner');
+banner.style.display = 'none';
+const unitA = createVehicleMesh(cA, vA, "0x475569");
+const unitB = createVehicleMesh(cB, vB, "0x3b5978");
+// Strict Domain Placement:
+// Land vehicles parked stationary on sandy beach (X = -55, Y = 0)
+// Boats/Subs stationary offshore in ocean (X = +55, Y = 0)
+// Aircraft steady high altitude (Y = 28)
+function placeUnit(unit, cls, sideSign) {
+const isAir = cls === "Planes" || cls === "Helicopters";
+const isLand = cls === "Heavy Land Vehicles" || cls === "Light Land Vehicles";
+const x = isLand ? -55 : isAir ? sideSign * 45 : 55;
+const y = isAir ? 28 : 0;
+const z = sideSign * 30;
+unit.root.position.set(x, y, z);
+unit.root.lookAt(0, y, 0);
+unit.isAir = isAir;
+unit.isLand = isLand;
+unit.lockedX = x;
+unit.lockedZ = z;
+unit.destroyed = false;
+}
+placeUnit(unitA, cA, -1);
+placeUnit(unitB, cB, 1);
+battleWorld.add(unitA.root, unitB.root);
+battleState = {
+unitA, unitB, cA, cB, aWins, winnerName,
+timer: 0, shots: [], finished: false
+};
+};
+// Main Render & Physics Loop
+function animate() {
+requestAnimationFrame(animate);
+if (!inBattleMode) {
+// Builder Mode Animations
+const speedFactor = throttle / 100;
+activeBuild.meta.rotors.forEach(r => r.rotation.y += isDockedOrLanded ? 0 : 0.35);
+activeBuild.meta.props.forEach(p => p.rotation.z += isDockedOrLanded ? 0 : 0.4 * (0.2 + speedFactor));
+// Speed streaks
+streakGroup.visible = speedFactor > 0.05 && !isDockedOrLanded;
+streakGroup.children.forEach(s => {
+s.position.z -= (0.2 + speedFactor * 3.5);
+if (s.position.z < -45) s.position.z = 45;
+});
+// Continuous forward approach to Runway / Helipad / Dock / Roadside Garage
+if (isDockedOrLanded && facilityGroup.visible) {
+if (facilityGroup.position.z > 0) {
+facilityGroup.position.z -= 0.75;
+if (currentClass === "Planes" && activeBuild.root.position.y > -1.1) {
+activeBuild.root.position.y -= 0.012;
+activeBuild.root.rotation.x = 0.08;
+}
+} else {
+// Complete full stop at 0 MPH
+throttle = 0; slider.value = 0; updateTelemetry();
+activeBuild.root.rotation.x = 0;
+if (currentClass === "Planes" || currentClass === "Helicopters") activeBuild.root.position.y = -1.1;
+document.getElementById('statusVal').textContent = "PARKED / DOCKED";
+}
+}
+for (let i = activeProjectiles.length - 1; i >= 0; i--) {
+activeProjectiles[i].mesh.position.add(activeProjectiles[i].vel);
+if (--activeProjectiles[i].life <= 0) {
+builderWorld.remove(activeProjectiles[i].mesh);
+activeProjectiles.splice(i, 1);
+}
+}
+} else if (battleState) {
+// Battle Mode Steady Physics & Strict Beach/Ocean Locking
+battleState.timer++;
+const { unitA, unitB, aWins } = battleState;
+[unitA, unitB].forEach((u, idx) => {
+if (!u.destroyed) {
+u.meta.rotors.forEach(r => r.rotation.y += 0.35);
+u.meta.props.forEach(p => p.rotation.z += 0.3);
+if (u.isAir) {
+// Steady smooth circular patrol high above beach/sea
+const angle = battleState.timer * 0.012 + (idx * Math.PI);
+u.root.position.x = Math.cos(angle) * 55;
+u.root.position.z = Math.sin(angle) * 55;
+u.root.position.y = 28;
+u.root.lookAt(Math.cos(angle + 0.1) * 55, 28, Math.sin(angle + 0.1) * 55);
+} else {
+// Strictly stationary on beach (X = -55) or ocean (X = +55)
+u.root.position.set(u.lockedX, 0, u.lockedZ);
+}
+} else {
+// Rusted burning wreck state
+if (u.fireMesh) u.fireMesh.scale.y = 0.8 + Math.random() * 0.5;
+if (u.isAir && u.root.position.y > 0) {
+// Steady downward spiral crash clamping solidly at Y = 0 (never phases through)
+u.root.position.y = Math.max(0, u.root.position.y - 0.35);
+u.root.rotation.z += 0.04;
+} else if (!u.isAir && !u.isLand && u.root.position.y > -0.6) {
+// Boat/Sub lists and settles on seabed without phasing through
+u.root.position.y = Math.max(-0.6, u.root.position.y - 0.02);
+u.root.rotation.z = 0.28;
+}
+}
+});
+// Fire long-range missiles/shells between contenders
+if (battleState.timer % 45 === 0 && !battleState.finished) {
+const shooter = Math.random() > 0.5 ? unitA : unitB;
+const target = shooter === unitA ? unitB : unitA;
+const shell = new THREE.Mesh(new THREE.SphereGeometry(0.45, 8, 8), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+shell.position.copy(shooter.root.position);
+const dir = new THREE.Vector3().subVectors(target.root.position, shooter.root.position).normalize().multiplyScalar(1.8);
+battleWorld.add(shell);
+battleState.shots.push({ mesh: shell, vel: dir, life: 95 });
+}
+for (let i = battleState.shots.length - 1; i >= 0; i--) {
+battleState.shots[i].mesh.position.add(battleState.shots[i].vel);
+if (--battleState.shots[i].life <= 0) {
+battleWorld.remove(battleState.shots[i].mesh);
+battleState.shots.splice(i, 1);
+}
+}
+// Trigger defeat wreck & announce winner
+if (battleState.timer === 210 && !battleState.finished) {
+battleState.finished = true;
+const loser = aWins ? unitB : unitA;
+const loserClass = aWins ? battleState.cB : battleState.cA;
+loser.destroyed = true;
+applyRustedWreckState(loser, loserClass);
+const banner = document.getElementById('winnerBanner');
+banner.textContent = WINNER: ${battleState.winnerName.toUpperCase()};
+banner.style.display = 'block';
+}
+}
+controls.update();
+renderer.render(scene, camera);
+}
+animate();
+window.addEventListener('resize', () => {
+camera.aspect = window.innerWidth / window.innerHeight;
+camera.updateProjectionMatrix();
+renderer.setSize(window.innerWidth, window.innerHeight);
+});
